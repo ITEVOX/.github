@@ -13,7 +13,14 @@
 #   develop     promoción normal
 #   release/*   corte de versión
 #   hotfix/*    corrección urgente sobre main (luego se regresa a develop)
-# Todo lo demás (features, sync/*, renovate/*) va a develop.
+# Todo lo demás va a develop, y a develop sólo entran estas ramas (decisión de David,
+# 2026-12-17; prefijos sacados de los ~4,600 PRs de sep–dic 2026):
+#   trabajo       feature/* feat/* fix/* bugfix/* security/* chore/* docs/* refactor/*
+#                 test/* ci/* build/* perf/* style/* revert/*
+#   regresos      hotfix/* release/* reconcile/* main   (de main a develop: con MERGE
+#                 COMMIT, nunca squash, o la siguiente promoción sale con conflictos)
+#   automáticas   renovate/* dependabot/* sync/*
+# Lo que no encaja (config/*, monitoring/*…) se renombra a uno de éstos, normalmente chore/*.
 #
 # Corre en el pool self-hosted, sin checkout ni secretos: sólo lee metadatos del evento.
 # Nunca en runners de GitHub (regla de la org desde 2026-09-28).
@@ -34,22 +41,37 @@ jobs:
     runs-on: [self-hosted, linux, x64, arch]
     timeout-minutes: 2
     steps:
-      - name: Only develop, release/* or hotfix/* from this repository may target main
+      - name: Only develop, release/* or hotfix/* may target main; only known prefixes may target develop
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          if [[ "$BASE_REF" != main ]]; then
-            echo "Base is $BASE_REF, not main: nothing to enforce."
-            exit 0
-          fi
+          case "$BASE_REF" in
+            main|develop) ;;
+            *) echo "Base is $BASE_REF: nothing to enforce."
+               exit 0 ;;
+          esac
           if [[ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]]; then
-            echo "::error::PRs to main must come from a branch of $GITHUB_REPOSITORY, not $HEAD_REPO."
+            echo "::error::PRs to $BASE_REF must come from a branch of $GITHUB_REPOSITORY, not $HEAD_REPO."
             exit 1
           fi
+          if [[ "$BASE_REF" == main ]]; then
+            case "$HEAD_REF" in
+              develop|release/*|hotfix/*) echo "OK: $HEAD_REF -> main" ;;
+              *) echo "::error::Only develop, release/* or hotfix/* may target main (got $HEAD_REF). Open it against develop."
+                 exit 1 ;;
+            esac
+            exit 0
+          fi
           case "$HEAD_REF" in
-            develop|release/*|hotfix/*) echo "OK: $HEAD_REF -> main" ;;
-            *) echo "::error::Only develop, release/* or hotfix/* may target main (got $HEAD_REF). Open it against develop."
+            feature/*|feat/*|fix/*|bugfix/*|security/*|chore/*|docs/*|refactor/*|test/*|ci/*|build/*|perf/*|style/*|revert/*)
+              echo "OK: $HEAD_REF -> develop (squash)" ;;
+            hotfix/*|release/*|reconcile/*|main)
+              echo "OK: $HEAD_REF -> develop. Merge it with a MERGE COMMIT, not squash: main's history must stay an ancestor of develop."
+              echo "::notice::$HEAD_REF -> develop brings main back: merge it with a merge commit, not squash." ;;
+            renovate/*|dependabot/*|sync/*)
+              echo "OK: $HEAD_REF -> develop (automation)" ;;
+            *) echo "::error::Branch $HEAD_REF may not target develop. Use a known prefix: feature/ feat/ fix/ bugfix/ security/ chore/ docs/ refactor/ test/ ci/ build/ perf/ style/ revert/ (or hotfix/ release/ reconcile/ to bring main back)."
                exit 1 ;;
           esac
