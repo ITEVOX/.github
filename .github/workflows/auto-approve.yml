@@ -138,10 +138,12 @@ jobs:
                 `, { id: pr.node_id, head: expectedHead });
                 core.notice(`#${number}: auto-merge enabled for ${expectedHead}.`);
               } catch (error) {
-                // GitHub refuses auto-merge on a PR that is already CLEAN (every required check green):
-                // then merge this exact head directly. Branch protection still decides.
+                // GitHub refuses auto-merge on a PR that is already mergeable: `clean` (every check
+                // green) or `unstable` (required checks green, an optional one pending or red; as
+                // staffly-mobile #207/#335 did). Then merge this exact head directly. Branch
+                // protection still decides.
                 const { data: now } = await bot.rest.pulls.get({ owner, repo, pull_number: number });
-                if (now.head.sha === expectedHead && now.mergeable_state === 'clean') {
+                if (now.head.sha === expectedHead && ['clean', 'unstable'].includes(now.mergeable_state)) {
                   await bot.rest.pulls.merge({ owner, repo, pull_number: number, sha: expectedHead, merge_method: 'squash' });
                   core.notice(`#${number}: merged ${expectedHead}.`);
                 } else {
