@@ -49,7 +49,10 @@ jobs:
     runs-on: [self-hosted, linux, x64, arch]
     timeout-minutes: 5
     concurrency:
-      group: auto-approve-${{ github.event.pull_request.number }}
+      # Grupo propio del workflow central: las copias locales viejas usaban
+      # `auto-approve-<PR>` y con `cancel-in-progress` cancelaban a ésta (pvx #92, 2026-12-18),
+      # dejando rojo el check obligatorio.
+      group: org-auto-approve-${{ github.repository }}-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     # Este repo es público: el pool self-hosted no atiende repos públicos, y aquí no aplica.
     if: >-
