@@ -1,0 +1,58 @@
+# CodeQL sobre los workflows de este repo (lenguaje `actions`).
+#
+# Aquí viven los workflows obligatorios de la org (auto-approve, branch-policy, workflow-policy) que
+# los rulesets corren en los 28 repos; este archivo NO es uno de ellos: ningún ruleset lo
+# referencia y sólo corre en este repo. Es una segunda capa sobre zizmor/actionlint.
+#
+# Va en línea y no vía ITEVOX/security-workflows (security-gates.yml) porque este repo es PÚBLICO y
+# aquél privado: GitHub no deja que un repo público llame a un workflow reutilizable de uno privado
+# (la corrida muere antes de empezar con "workflow file issue"). Las versiones de la imagen y de
+# codeql-action son las mismas de security-gates v1.2.0; Renovate las mantiene.
+name: CodeQL
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+  schedule:
+    - cron: "17 9 * * 1" # semanal: consultas nuevas sin que el repo cambie
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  codeql:
+    name: codeql (actions)
+    runs-on: [self-hosted, linux, x64, arch]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    container:
+      image: node:26-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff
+      credentials:
+        username: ${{ secrets.DOCKERHUB_USERNAME }}
+        password: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: actions
+          build-mode: none
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: "/language:actions"
+          # Tope explícito, nunca quitarlo: sin él codeql-action lee la RAM del HOST desde el
+          # contenedor y lo matan con 137 (provisionix #12553).
+          ram: "4096"
